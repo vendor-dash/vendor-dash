@@ -2109,29 +2109,32 @@ async function as(){
   // Growth SPU discovery（卡片式，阈值可内嵌填写）
   if(d.spu_list.length>5){
     let thUpPct=Math.round(window._spuThUp*100),thDownPct=Math.round(window._spuThDown*100),floor=window._spuSalesFloor;
-    let modeSel=(k,m)=>'<select class="fi" style="padding:2px 4px;font-size:12px;" title="点击切换展示形式：销售额环比（按增长/下降百分比筛选）或 销售额绝对值（按增长/下降金额筛选）" onchange="spuModeChange(\''+k+'\',this.value)"><option value="pct"'+(m==='pct'?' selected':'')+'>销售额环比</option><option value="abs"'+(m==='abs'?' selected':'')+'>销售额绝对值</option></select>';
-    let modeTip='<span style="font-size:11px;color:#999;font-weight:400;margin-left:6px;">💡 提示：可通过左侧下拉切换「销售额环比 / 销售额绝对值」两种展示形式</span>';
+    let modeSel=(k,m)=>'<select class="fi" style="padding:2px 4px;font-size:12px;" title="切换展示形式：环比/同比（按百分比筛选）或 绝对值（按金额筛选）" onchange="spuModeChange(\''+k+'\',this.value)"><option value="pct"'+(m==='pct'?' selected':'')+'>销售额环比</option><option value="yoy"'+(m==='yoy'?' selected':'')+'>销售额同比</option><option value="abs"'+(m==='abs'?' selected':'')+'>销售额绝对值</option></select>';
+    let modeTip='<span style="font-size:11px;color:#999;font-weight:400;margin-left:6px;">💡 提示：可通过左侧下拉切换「销售额环比 / 同比 / 绝对值」三种展示形式</span>';
+    // 同比模式：百分比阈值/销售额下限沿用环比输入框，对比字段改为去年同期
+    let cmpPct=(v,mo)=>mo==='yoy'?v.sales_yoy:v.sales_mom;
+    let prevSales=(v,mo)=>mo==='yoy'?(v.yoy_sales||0):(v.mom_sales||0);
     let modeUp=window._spuModeUp;
     let growers=(modeUp==='abs'
       ?d.spu_list.filter(v=>v.sales_mom!=null&&(v.sales-(v.mom_sales||0))>=window._spuAbsUp)
-      :d.spu_list.filter(v=>v.sales_mom&&v.sales_mom>=window._spuThUp&&v.sales>=floor))
-      .sort((a,b)=>(b.sales-(b.mom_sales||0))-(a.sales-(a.mom_sales||0)));
+      :d.spu_list.filter(v=>cmpPct(v,modeUp)&&cmpPct(v,modeUp)>=window._spuThUp&&v.sales>=floor))
+      .sort((a,b)=>(b.sales-prevSales(b,modeUp))-(a.sales-prevSales(a,modeUp)));
     {
       let cond=modeUp==='abs'
         ?'销售额增长 ≥ <input type="number" class="fi" style="width:80px;padding:2px 4px;font-size:12px;" value="'+window._spuAbsUp+'" min="0" step="100" onchange="spuAbsChange(\'up\',this.value)" title="销售额增长金额下限（美元），默认500，留空=0">$'
-        :'环比 ≥ <input type="number" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+thUpPct+'" min="1" max="99" step="1" onchange="spuThChange(\'up\',this.value)" title="默认30，留空恢复默认"> %，销售额≥<input type="number" class="fi" style="width:70px;padding:2px 4px;font-size:12px;" value="'+floor+'" min="0" step="50" onchange="spuFloorChange(this.value)" title="销售额下限（美元），默认0（不限制），留空=不限制">$';
+        :(modeUp==='yoy'?'同比':'环比')+' ≥ <input type="number" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+thUpPct+'" min="1" max="99" step="1" onchange="spuThChange(\'up\',this.value)" title="默认30，留空恢复默认"> %，销售额≥<input type="number" class="fi" style="width:70px;padding:2px 4px;font-size:12px;" value="'+floor+'" min="0" step="50" onchange="spuFloorChange(this.value)" title="销售额下限（美元），默认0（不限制），留空=不限制">$';
       ana+='<div class="ana-block" style="border-left:5px solid #2e7d32;background:#f1f8f1;"><h4 style="margin-bottom:8px;">🔥 高速增长SPU（'+modeSel('up',modeUp)+'：'+cond+'，共 '+growers.length+' 个）'+modeTip+'</h4>';
       if(growers.length===0){
         ana+='<p style="font-size:12px;color:#666;background:#fff;padding:8px 10px;border-radius:6px;margin:0;">当前阈值下无符合条件的SPU，可调低上方百分比后自动刷新。</p></div>';
       }else{
-      ana+='<table class="vol-table vol-up"><thead><tr><th>SPU</th><th>品类</th><th>环比</th><th>上期→本期</th><th>毛利率</th><th>增量贡献</th></tr></thead><tbody>';
+      ana+='<table class="vol-table vol-up"><thead><tr><th>SPU</th><th>品类</th><th>'+(modeUp==='yoy'?'同比':'环比')+'</th><th>'+(modeUp==='yoy'?'去年同期':'上期')+'→本期</th><th>毛利率</th><th>增量贡献</th></tr></thead><tbody>';
       growers.slice(0,15).forEach(v=>{
-        let delta=v.sales-(v.mom_sales||0);
+        let pv=prevSales(v,modeUp),delta=v.sales-pv;
         ana+='<tr>';
         ana+='<td style="font-weight:700;color:#1b5e20;">'+v.spu+'</td>';
         ana+='<td style="font-size:12px;">'+v.category+'</td>';
-        ana+='<td style="color:#2e7d32;font-weight:800;white-space:nowrap;">▲ +'+fP(v.sales_mom)+'</td>';
-        ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(v.mom_sales)+'">'+fM(v.mom_sales)+' → '+fM(v.sales)+'</td>';
+        ana+='<td style="color:#2e7d32;font-weight:800;white-space:nowrap;">▲ +'+fP(cmpPct(v,modeUp))+'</td>';
+        ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(pv)+'">'+fM(pv)+' → '+fM(v.sales)+'</td>';
         ana+='<td>'+fP(v.margin)+'</td>';
         ana+='<td style="font-weight:700;color:#1b5e20;white-space:nowrap;" data-val="'+rnum(delta)+'">+'+fM(delta)+'</td>';
         ana+='</tr>';
@@ -2146,24 +2149,24 @@ async function as(){
     let modeDown=window._spuModeDown;
     let decliners=(modeDown==='abs'
       ?d.spu_list.filter(v=>((v.mom_sales||0)-v.sales)>=window._spuAbsDown)
-      :d.spu_list.filter(v=>v.sales_mom&&v.sales_mom<=-window._spuThDown&&v.sales>=floor))
-      .sort((a,b)=>(a.sales-(a.mom_sales||0))-(b.sales-(b.mom_sales||0)));
+      :d.spu_list.filter(v=>cmpPct(v,modeDown)&&cmpPct(v,modeDown)<=-window._spuThDown&&v.sales>=floor))
+      .sort((a,b)=>(a.sales-prevSales(a,modeDown))-(b.sales-prevSales(b,modeDown)));
     {
       let cond=modeDown==='abs'
         ?'销售额下降 ≥ <input type="number" class="fi" style="width:80px;padding:2px 4px;font-size:12px;" value="'+window._spuAbsDown+'" min="0" step="100" onchange="spuAbsChange(\'down\',this.value)" title="销售额下降金额下限（美元），默认500，留空=0">$'
-        :'环比 ≤ -<input type="number" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+thDownPct+'" min="1" max="99" step="1" onchange="spuThChange(\'down\',this.value)" title="默认30，留空恢复默认"> %，销售额≥<input type="number" class="fi" style="width:70px;padding:2px 4px;font-size:12px;" value="'+floor+'" min="0" step="50" onchange="spuFloorChange(this.value)" title="销售额下限（美元），默认0（不限制），留空=不限制">$';
+        :(modeDown==='yoy'?'同比':'环比')+' ≤ -<input type="number" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+thDownPct+'" min="1" max="99" step="1" onchange="spuThChange(\'down\',this.value)" title="默认30，留空恢复默认"> %，销售额≥<input type="number" class="fi" style="width:70px;padding:2px 4px;font-size:12px;" value="'+floor+'" min="0" step="50" onchange="spuFloorChange(this.value)" title="销售额下限（美元），默认0（不限制），留空=不限制">$';
       ana+='<div class="ana-block" style="border-left:5px solid #c62828;background:#fff5f5;"><h4 style="margin-bottom:8px;">⚠ 快速下滑SPU（'+modeSel('down',modeDown)+'：'+cond+'，共 '+decliners.length+' 个）'+modeTip+'</h4>';
       if(decliners.length===0){
         ana+='<p style="font-size:12px;color:#666;background:#fff;padding:8px 10px;border-radius:6px;margin:0;">当前阈值下无符合条件的SPU，可调低上方百分比后自动刷新。</p></div>';
       }else{
-      ana+='<table class="vol-table vol-down"><thead><tr><th>SPU</th><th>品类</th><th>环比</th><th>上期→本期</th><th>毛利率</th><th>减量影响</th></tr></thead><tbody>';
+      ana+='<table class="vol-table vol-down"><thead><tr><th>SPU</th><th>品类</th><th>'+(modeDown==='yoy'?'同比':'环比')+'</th><th>'+(modeDown==='yoy'?'去年同期':'上期')+'→本期</th><th>毛利率</th><th>减量影响</th></tr></thead><tbody>';
       decliners.slice(0,15).forEach(v=>{
-        let delta=v.sales-(v.mom_sales||0);
+        let pv=prevSales(v,modeDown),delta=v.sales-pv;
         ana+='<tr>';
         ana+='<td style="font-weight:700;color:#b71c1c;">'+v.spu+'</td>';
         ana+='<td style="font-size:12px;">'+v.category+'</td>';
-        ana+='<td style="color:#c62828;font-weight:800;white-space:nowrap;">▼ '+fP(v.sales_mom)+'</td>';
-        ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(v.mom_sales)+'">'+fM(v.mom_sales)+' → '+fM(v.sales)+'</td>';
+        ana+='<td style="color:#c62828;font-weight:800;white-space:nowrap;">▼ '+fP(cmpPct(v,modeDown))+'</td>';
+        ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(pv)+'">'+fM(pv)+' → '+fM(v.sales)+'</td>';
         ana+='<td>'+fP(v.margin)+'</td>';
         ana+='<td style="font-weight:700;color:#b71c1c;white-space:nowrap;" data-val="'+rnum(delta)+'">'+fM(delta)+'</td>';
         ana+='</tr>';
