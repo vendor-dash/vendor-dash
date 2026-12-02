@@ -1677,15 +1677,30 @@ function catThChange(kind,v){
   if(kind==='up')window._momThUp=n/100;else window._momThDown=n/100;
   ac();
 }
+// 品类波动卡片：模式切换 / 绝对值阈值
+function catModeChange(kind,m){
+  if(kind==='up')window._catModeUp=m;else window._catModeDown=m;
+  ac();
+}
+function catAbsChange(kind,v){
+  let n=parseFloat(v);
+  if(!isFinite(n)||n<0)n=0;
+  if(kind==='up')window._catAbsUp=n;else window._catAbsDown=n;
+  ac();
+}
 async function ac(){
   let s=document.getElementById('cs').value,e=document.getElementById('ce').value,shop=getMsValue('ms-cshop'),cat=document.getElementById('ccat').value;
   if(!s||!e){alert('请选择日期');return}
   let cmpMode=document.getElementById('ccmp').value;
   let cmpS=document.getElementById('cycs').value,cmpE=document.getElementById('cyce').value;
   if(cmpMode==='custom'&&(!cmpS||!cmpE)){alert('请选择自定义对比期的开始和结束日期');return}
-  // 环比阈值%（潜力/风险品类卡片各自独立），默认30
+  // 波动卡片阈值与模式（潜力/风险各自独立），默认环比30%、绝对值$500
   if(window._momThUp==null)window._momThUp=0.3;
   if(window._momThDown==null)window._momThDown=0.3;
+  if(window._catModeUp==null)window._catModeUp='pct';
+  if(window._catModeDown==null)window._catModeDown='pct';
+  if(window._catAbsUp==null)window._catAbsUp=500;
+  if(window._catAbsDown==null)window._catAbsDown=500;
   let momThUpPct=Math.round(window._momThUp*100);
   let momThDownPct=Math.round(window._momThDown*100);
   let d=processProductCat(s,e,shop,cat,cmpMode==='custom'?{mode:'custom',start:cmpS,end:cmpE}:null);
@@ -1816,21 +1831,37 @@ async function ac(){
   });
   ana+='</table></div>';
 
-  // ③ 环比 ±阈值 波动醒目卡片（含增量/减量金额 + TOP SPU）
+  // ③ ±阈值 波动醒目卡片（环比/同比/绝对值三模式，含增量/减量金额 + TOP SPU）
+  let modeUp=window._catModeUp,modeDown=window._catModeDown;
+  let catCmpPct=(v,mo)=>mo==='yoy'?v.sales_yoy:v.sales_mom;
+  let catPrevSales=(v,mo)=>mo==='yoy'?(v.yoy_sales||0):(v.mom_sales||0);
   let bigUp=[],bigDown=[];
-  d.cat_list.forEach(c=>{if(c.sales_mom!==null&&c.sales_mom>=window._momThUp)bigUp.push(c);if(c.sales_mom!==null&&c.sales_mom<=-window._momThDown)bigDown.push(c);});
+  d.cat_list.forEach(c=>{
+    if(modeUp==='abs'){if(c.sales-(c.mom_sales||0)>=window._catAbsUp)bigUp.push(c);}
+    else if(catCmpPct(c,modeUp)!=null&&catCmpPct(c,modeUp)>=window._momThUp)bigUp.push(c);
+    if(modeDown==='abs'){if((c.mom_sales||0)-c.sales>=window._catAbsDown)bigDown.push(c);}
+    else if(catCmpPct(c,modeDown)!=null&&catCmpPct(c,modeDown)<=-window._momThDown)bigDown.push(c);
+  });
+  bigUp.sort((a,b)=>(b.sales-catPrevSales(b,modeUp))-(a.sales-catPrevSales(a,modeUp)));
+  bigDown.sort((a,b)=>(a.sales-catPrevSales(a,modeDown))-(b.sales-catPrevSales(b,modeDown)));
+  let catModeSel=(k,m)=>'<select class="fi" style="padding:2px 4px;font-size:12px;" title="切换展示形式：环比/同比（按百分比筛选）或 绝对值（按金额筛选）" onchange="catModeChange(\''+k+'\',this.value)"><option value="pct"'+(m==='pct'?' selected':'')+'>销售额环比</option><option value="yoy"'+(m==='yoy'?' selected':'')+'>销售额同比</option><option value="abs"'+(m==='abs'?' selected':'')+'>销售额绝对值</option></select>';
+  let catModeTip='<span style="font-size:11px;color:#999;font-weight:400;margin-left:6px;">💡 提示：可通过左侧下拉切换「销售额环比 / 同比 / 绝对值」三种展示形式</span>';
+  let cmpNameOf=mo=>mo==='yoy'?(isCmpCustom?'自定义对比期':'同比'):'环比';
+  let prevNameOf=mo=>mo==='yoy'?(isCmpCustom?'对比期':'去年同期'):'上期';
   // 辅助：获取某品类下TOP SPU贡献者（本期-上期销售额差）
   // 取某品类下TOP贡献/拖累SPU（按基础SPU聚合，与SPU分析页一致）
-  function getTopSpuForCat(catName,isUp){
+  function getTopSpuForCat(catName,isUp,mode){
     if(!PRODUCT||!PRODUCT.rows)return[];
     let shopFilter=window._lastCatCtx?window._lastCatCtx.shop:(typeof shop!=='undefined'?shop:'');
     let shops=shopFilter?String(shopFilter).split(',').map(x=>x.trim()):[];
     let startD=window._lastCatCtx?window._lastCatCtx.s:(typeof s!=='undefined'?s:'');
     let endD=window._lastCatCtx?window._lastCatCtx.e:(typeof e!=='undefined'?e:'');
-    // 从ac()上下文取环比周期
+    // 对比期跟随卡片模式：同比取同比/自定义区间，其余取环比期
     let ctxData=window._lastCatData;
-    let momStart=ctxData&&ctxData.period?ctxData.period.mom_start:'';
-    let momEnd=ctxData&&ctxData.period?ctxData.period.mom_end:'';
+    let period=ctxData&&ctxData.period?ctxData.period:{};
+    let useYoy=mode==='yoy';
+    let cmpStart=useYoy?(period.yoy_start||''):(period.mom_start||'');
+    let cmpEnd=useYoy?(period.yoy_end||''):(period.mom_end||'');
     
     let spuMap={};
     for(let r of PRODUCT.rows){
@@ -1841,25 +1872,32 @@ async function ac(){
       if(!spuMap[b])spuMap[b]={curr:0,prev:0,raw:spuRaw};
       let si=PI['销售额'];let amt=(si!==undefined&&si!==null)?(r[si]||0):0;
       if(startD&&endD&&rd>=startD&&rd<=endD)spuMap[b].curr+=amt;
-      else if(momStart&&momEnd&&rd>=momStart&&rd<=momEnd)spuMap[b].prev+=amt;
+      else if(cmpStart&&cmpEnd&&rd>=cmpStart&&rd<=cmpEnd)spuMap[b].prev+=amt;
     }
     return Object.entries(spuMap).map(([k,v])=>({spu:k,delta:v.curr-v.prev,curr:v.curr,prev:v.prev}))
       .filter(x=>x.delta!==0).sort((a,b)=>isUp?b.delta-a.delta:a.delta-b.delta).slice(0,3);
   }
   // 计算总增减量用于汇总
   let totalUpDelta=0,totalDownDelta=0;
-  if(bigUp.length>0){
-    ana+='<div class="ana-block" style="border-left:5px solid #2e7d32;background:#f1f8f1;"><h4 style="margin-bottom:8px;">🔥 环比增长超 <input type="number" id="cmthUp" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+momThUpPct+'" min="1" max="99" step="1" onclick="event.stopPropagation()" onchange="catThChange(\'up\',this.value)" title="默认30，留空恢复默认"> % 的潜力品类（'+bigUp.length+' 个）</h4>';
-    ana+='<table class="vol-table vol-up"><thead><tr><th>品类</th><th>环比</th><th>上期→本期</th><th>毛利</th><th>增量贡献</th><th>🏆 起量TOP SPU</th></tr></thead><tbody>';
+  {
+    let condUp=modeUp==='abs'
+      ?'销售额增长 ≥ <input type="number" class="fi" style="width:80px;padding:2px 4px;font-size:12px;" value="'+window._catAbsUp+'" min="0" step="100" onchange="catAbsChange(\'up\',this.value)" title="销售额增长金额下限（美元），默认500，留空=0">$'
+      :cmpNameOf(modeUp)+' ≥ <input type="number" id="cmthUp" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+momThUpPct+'" min="1" max="99" step="1" onclick="event.stopPropagation()" onchange="catThChange(\'up\',this.value)" title="默认30，留空恢复默认"> %';
+    ana+='<div class="ana-block" style="border-left:5px solid #2e7d32;background:#f1f8f1;"><h4 style="margin-bottom:8px;">🔥 潜力品类（'+catModeSel('up',modeUp)+'：'+condUp+'，共 '+bigUp.length+' 个）'+catModeTip+'</h4>';
+    if(bigUp.length===0){
+      ana+='<p style="font-size:12px;color:#666;background:#fff;padding:8px 10px;border-radius:6px;margin:0;">当前阈值下无符合条件的品类，可调低上方百分比/金额后自动刷新。</p></div>';
+    }else{
+    ana+='<table class="vol-table vol-up"><thead><tr><th>品类</th><th>'+cmpNameOf(modeUp)+'</th><th>'+prevNameOf(modeUp)+'→本期</th><th>毛利</th><th>增量贡献</th><th>🏆 起量TOP SPU</th></tr></thead><tbody>';
     bigUp.forEach(c=>{
-      let delta=c.sales-(c.mom_sales||0);
+      let pv=catPrevSales(c,modeUp),delta=c.sales-pv;
       totalUpDelta+=delta;
-      let topSpus=getTopSpuForCat(c.name,true);
+      let topSpus=getTopSpuForCat(c.name,true,modeUp);
       let spuTd=topSpus.length>0?topSpus.map(s=>'<span class="spu-pill spu-up">'+s.spu+' <b>+'+fM(s.delta)+'</b></span>').join(''):'-';
+      let pct=catCmpPct(c,modeUp);
       ana+='<tr>';
       ana+='<td style="font-weight:700;color:#1b5e20;">'+c.name+'</td>';
-      ana+='<td style="color:#2e7d32;font-weight:800;white-space:nowrap;">▲ +'+fP(c.sales_mom)+'</td>';
-      ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(c.mom_sales)+'">'+fM(c.mom_sales)+' → '+fM(c.sales)+'</td>';
+      ana+='<td style="color:#2e7d32;font-weight:800;white-space:nowrap;">'+(pct!=null?'▲ +'+fP(pct):'-')+'</td>';
+      ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(pv)+'">'+fM(pv)+' → '+fM(c.sales)+'</td>';
       ana+='<td>'+fP(c.margin)+'</td>';
       ana+='<td style="font-weight:700;color:#1b5e20;white-space:nowrap;" data-val="'+rnum(delta)+'">+'+fM(delta)+'</td>';
       ana+='<td style="min-width:220px;">'+spuTd+'</td>';
@@ -1867,20 +1905,29 @@ async function ac(){
     });
     ana+='</tbody></table>';
     ana+='<p style="font-size:12px;color:#2e7d32;background:#e8f5e9;padding:6px 10px;border-radius:6px;margin:8px 0 0;font-weight:600;">📈 以上 '+bigUp.length+' 个品类合计带来 <b>+'+fM(totalUpDelta)+'</b> 销售额增量，是本期增长的主要引擎。建议加大广告预算、扩充 SKU 放大效果。</p></div>';
+    }
   }
-  if(bigDown.length>0){
-    ana+='<div class="ana-block" style="border-left:5px solid #c62828;background:#fff5f5;"><h4 style="margin-bottom:8px;">⚠ 环比下降超 <input type="number" id="cmthDown" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+momThDownPct+'" min="1" max="99" step="1" onclick="event.stopPropagation()" onchange="catThChange(\'down\',this.value)" title="默认30，留空恢复默认"> % 的风险品类（'+bigDown.length+' 个）</h4>';
-    ana+='<table class="vol-table vol-down"><thead><tr><th>品类</th><th>环比</th><th>上期→本期</th><th>毛利</th><th>减量影响</th><th>原因研判</th><th>⚠ 拖累TOP SPU</th></tr></thead><tbody>';
+  {
+    let condDown=modeDown==='abs'
+      ?'销售额下降 ≥ <input type="number" class="fi" style="width:80px;padding:2px 4px;font-size:12px;" value="'+window._catAbsDown+'" min="0" step="100" onchange="catAbsChange(\'down\',this.value)" title="销售额下降金额下限（美元），默认500，留空=0">$'
+      :cmpNameOf(modeDown)+' ≤ -<input type="number" id="cmthDown" class="fi" style="width:58px;padding:2px 4px;font-size:12px;" value="'+momThDownPct+'" min="1" max="99" step="1" onclick="event.stopPropagation()" onchange="catThChange(\'down\',this.value)" title="默认30，留空恢复默认"> %';
+    ana+='<div class="ana-block" style="border-left:5px solid #c62828;background:#fff5f5;"><h4 style="margin-bottom:8px;">⚠ 风险品类（'+catModeSel('down',modeDown)+'：'+condDown+'，共 '+bigDown.length+' 个）'+catModeTip+'</h4>';
+    if(bigDown.length===0){
+      ana+='<p style="font-size:12px;color:#666;background:#fff;padding:8px 10px;border-radius:6px;margin:0;">当前阈值下无符合条件的品类，可调低上方百分比/金额后自动刷新。</p></div>';
+    }else{
+    ana+='<table class="vol-table vol-down"><thead><tr><th>品类</th><th>'+cmpNameOf(modeDown)+'</th><th>'+prevNameOf(modeDown)+'→本期</th><th>毛利</th><th>减量影响</th><th>原因研判</th><th>⚠ 拖累TOP SPU</th></tr></thead><tbody>';
     bigDown.forEach(c=>{
-      let delta=c.sales-(c.mom_sales||0);
+      let pv=catPrevSales(c,modeDown),delta=c.sales-pv;
       totalDownDelta+=delta;
-      let reason=c.margin<0.05?'利润率极低，疑折扣过大':(c.qty_mom!==null&&c.qty_mom<-0.3?'销量同步大降，需求可能萎缩':'需排查竞争/流量');
-      let topSpus=getTopSpuForCat(c.name,false);
+      let qtyChg=modeDown==='yoy'?c.qty_yoy:c.qty_mom;
+      let reason=c.margin<0.05?'利润率极低，疑折扣过大':(qtyChg!=null&&qtyChg<-0.3?'销量同步大降，需求可能萎缩':'需排查竞争/流量');
+      let topSpus=getTopSpuForCat(c.name,false,modeDown);
       let spuTd=topSpus.length>0?topSpus.map(s=>'<span class="spu-pill spu-down">'+s.spu+' <b>'+fM(s.delta)+'</b></span>').join(''):'-';
+      let pct=catCmpPct(c,modeDown);
       ana+='<tr>';
       ana+='<td style="font-weight:700;color:#b71c1c;">'+c.name+'</td>';
-      ana+='<td style="color:#c62828;font-weight:800;white-space:nowrap;">▼ '+fP(c.sales_mom)+'</td>';
-      ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(c.mom_sales)+'">'+fM(c.mom_sales)+' → '+fM(c.sales)+'</td>';
+      ana+='<td style="color:#c62828;font-weight:800;white-space:nowrap;">'+(pct!=null?'▼ '+fP(Math.abs(pct)):'-')+'</td>';
+      ana+='<td style="color:#666;font-size:12px;" data-val="'+rnum(pv)+'">'+fM(pv)+' → '+fM(c.sales)+'</td>';
       ana+='<td>'+fP(c.margin)+'</td>';
       ana+='<td style="font-weight:700;color:#b71c1c;white-space:nowrap;" data-val="'+rnum(delta)+'">'+fM(delta)+'</td>';
       ana+='<td style="font-size:11px;color:#c62828;">⚡ '+reason+'</td>';
@@ -1889,6 +1936,7 @@ async function ac(){
     });
     ana+='</tbody></table>';
     ana+='<p style="font-size:12px;color:#c62828;background:#ffebee;padding:6px 10px;border-radius:6px;margin:8px 0 0;font-weight:600;">📉 以上 '+bigDown.length+' 个品类合计拖累 <b>'+fM(totalDownDelta)+'</b> 销售额。需紧急排查：差评影响？竞品降价？Listing 权重下降？建议针对性促销或优化。</p></div>';
+    }
   }
   // 增减汇总对比（两边都有时显示）
   if(bigUp.length>0&&bigDown.length>0){
